@@ -35,6 +35,7 @@ from src.ui.nav_transition import (
 )
 from src.ui.research_cache import invalidate_research_ui_cache
 from src.ui.styles import inject_global_styles
+from src.ui.theme_switcher import render_sidebar_theme_switcher, render_theme_sync_bridge
 from src.ui.views.ai_task_overlay import invalidate_ai_ui_cache, mark_ai_ui_cache_stale
 from src.ui.views.ai_view import render_ai_view
 from src.ui.views.alerts_view import render_alerts_view
@@ -284,6 +285,7 @@ def run_streamlit_app() -> None:
         layout="wide",
     )
     inject_global_styles()
+    render_theme_sync_bridge()
 
     settings: AppSettings = load_app_settings()
     role = enforce_authentication(settings)
@@ -311,36 +313,41 @@ def run_streamlit_app() -> None:
                     width="stretch",
                 )
 
-            if role == AuthRole.ADMIN and settings.app_password.strip():
-                st.divider()
-                if st.button("Abmelden", icon="🚪", key="nav_logout_btn", width="stretch"):
-                    from src.ui.auth_view import clear_auth_cookie
+            st.divider()
+            render_sidebar_theme_switcher()
 
-                    clear_auth_cookie(settings)
-                    invalidate_ai_ui_cache()
-                    invalidate_alerts_ui_cache()
-                    invalidate_research_ui_cache()
-                    for param in (
-                        "page",
-                        "tab",
-                        "db_tab",
-                        "alert_tab",
-                        "research_tab",
-                        "view",
-                        "event_id",
-                        "job_id",
-                        "tbl_sort",
-                        "tbl_dir",
-                        "ai_brain_tabs",
-                        "db_view_tabs",
-                        "alerts_view_tabs",
-                        "research_view_tabs",
-                    ):
-                        if param in st.query_params:
-                            del st.query_params[param]
-                    st.session_state.pop("active_page", None)
-                    st.session_state["just_logged_out"] = True
-                    st.rerun()
+            if (
+                role == AuthRole.ADMIN
+                and settings.app_password.strip()
+                and st.button("Abmelden", icon="🚪", key="nav_logout_btn", width="stretch")
+            ):
+                from src.ui.auth_view import clear_auth_cookie
+
+                clear_auth_cookie(settings)
+                invalidate_ai_ui_cache()
+                invalidate_alerts_ui_cache()
+                invalidate_research_ui_cache()
+                for param in (
+                    "page",
+                    "tab",
+                    "db_tab",
+                    "alert_tab",
+                    "research_tab",
+                    "view",
+                    "event_id",
+                    "job_id",
+                    "tbl_sort",
+                    "tbl_dir",
+                    "ai_brain_tabs",
+                    "db_view_tabs",
+                    "alerts_view_tabs",
+                    "research_view_tabs",
+                ):
+                    if param in st.query_params:
+                        del st.query_params[param]
+                st.session_state.pop("active_page", None)
+                st.session_state["just_logged_out"] = True
+                st.rerun()
 
         render_nav_transition_bridge(selected_page)
         trigger_background_page_warmup(settings)

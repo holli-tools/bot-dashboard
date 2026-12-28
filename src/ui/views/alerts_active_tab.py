@@ -230,13 +230,13 @@ def _render_rule_details(rule: AlertRule, logs: list[CheckLogEntry]) -> None:
     user_text = rule.condition_description or rule.user_prompt
     if user_text:
         st.markdown(
-            f"<p style='font-size:0.9rem;margin:2px 0 6px 0;color:#e2e8f0;'>{escape_html(user_text)}</p>",
+            f"<p class='ab-rule-desc'>{escape_html(user_text)}</p>",
             unsafe_allow_html=True,
         )
     info_html = build_rule_info_html(rule)
     if info_html:
         st.markdown(
-            f"<div style='font-size:0.8rem;color:#94a3b8;margin-bottom:8px;'>{info_html}</div>",
+            f"<div class='ab-rule-meta'>{info_html}</div>",
             unsafe_allow_html=True,
         )
 

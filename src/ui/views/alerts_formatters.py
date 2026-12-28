@@ -207,7 +207,7 @@ def build_rule_info_html(rule: AlertRule) -> str:
         short_url = rule.target_url[:50] + ("…" if len(rule.target_url) > 50 else "")
         items.append(
             f"🔗 <a href='{escape_html(safe_url)}' target='_blank' rel='noopener noreferrer' "
-            f"style='color:#60a5fa;'>{escape_html(short_url)}</a>"
+            f"class='ab-rule-link'>{escape_html(short_url)}</a>"
         )
     elif rule.search_query:
         items.append(f"🔍 Query: <code>{escape_html(rule.search_query)}</code>")

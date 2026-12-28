@@ -27,7 +27,7 @@ INSTANT_OVERLAY_HTML = """
       bd.innerHTML =
         '<div class="ai-instant-card">' +
         '<strong>⚙️ Running task…</strong>' +
-        '<div id="ai-instant-sub" style="font-size:0.9rem;color:#94a3b8;margin-top:0.35rem;">Please wait — locking background.</div>' +
+        '<div id="ai-instant-sub" class="ai-instant-sub">Please wait — locking background.</div>' +
         '</div>';
       document.body.appendChild(bd);
     }

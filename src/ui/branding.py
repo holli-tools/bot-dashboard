@@ -42,20 +42,12 @@ def render_sidebar_brand(
     safe_version = html.escape(version)
     st.markdown(
         f"""
-        <div style="display:flex;align-items:center;gap:12px;margin:0.15rem 0 0.9rem 0;">
-            <img src="data:image/png;base64,{icon_b64}" alt="Bot Dashboard"
-                 width="38" height="38"
-                 style="border-radius:9px;flex-shrink:0;
-                        box-shadow:0 2px 10px rgba(56,189,248,0.22);" />
-            <div style="min-width:0;">
-                <div style="font-size:1.45rem;font-weight:700;color:#F8FAFC;
-                            line-height:1.15;letter-spacing:-0.01em;">
-                    Bot Dashboard
-                </div>
-                <div style="font-size:0.82rem;color:rgba(248,250,252,0.65);
-                            margin-top:2px;">
-                    v{safe_version} • Control Center
-                </div>
+        <div class="bot-brand-wrap">
+            <img class="bot-brand-icon" src="data:image/png;base64,{icon_b64}" alt="Bot Dashboard"
+                 width="38" height="38" />
+            <div class="bot-brand-body">
+                <div class="bot-brand-title">Bot Dashboard</div>
+                <div class="bot-brand-sub">v{safe_version} • Control Center</div>
             </div>
         </div>
         """,

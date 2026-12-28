@@ -219,7 +219,7 @@ def build_usage_vega_spec(chart_rows: list[dict[str, object]]) -> dict[str, Any]
         "type": "bar",
         "cornerRadiusTopLeft": 4,
         "cornerRadiusTopRight": 4,
-        "color": "#60a5fa",
+        "color": "#3b82f6",
     }
     if len(chart_rows) == 1:
         mark_cfg["size"] = _SINGLE_BAR_WIDTH_PX
