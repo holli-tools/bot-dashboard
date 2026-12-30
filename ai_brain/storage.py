@@ -356,6 +356,9 @@ class BrainRepository:
                 self._backfill_usage_daily_from_logs()
             if self.get_meta("providers_deepseek_v1") != "1":
                 self._migrate_remove_cerebras_mistral_v1()
+            if self.get_meta("family_cap_v1_pruned") != "1":
+                self.prune_models_per_family_cap()
+                self.set_meta("family_cap_v1_pruned", "1")
             self.prune_expired_access_logs()
             return
         now = _utc_now_iso()
@@ -390,6 +393,7 @@ class BrainRepository:
         stmts.append(("INSERT OR REPLACE INTO brain_meta (key, value) VALUES (?, ?)", ("grounding_tools_healed_v1", "1")))
         stmts.append(("INSERT OR REPLACE INTO brain_meta (key, value) VALUES (?, ?)", ("usage_daily_backfilled_v1", "1")))
         stmts.append(("INSERT OR REPLACE INTO brain_meta (key, value) VALUES (?, ?)", ("providers_deepseek_v1", "1")))
+        stmts.append(("INSERT OR REPLACE INTO brain_meta (key, value) VALUES (?, ?)", ("family_cap_v1_pruned", "1")))
         self._executor.execute_batch(stmts)
 
     def _migrate_to_two_tiers(self) -> None:
@@ -757,23 +761,15 @@ class BrainRepository:
         res = self._executor.execute("DELETE FROM brain_models WHERE id = ?", (clean_id,))
         return res.affected_rows > 0
 
-    def prune_models_above_cost(self, max_cost_per_query_usd: float) -> list[str]:
-        """Entfernt Modelle oberhalb der Kostenobergrenze je Abfrage und bereinigt alle Sequenzen."""
+    def _finalize_pruned_models(self, removed: list[str], *, reason: str) -> list[str]:
+        """Records exclusion reasons, strips pruned model IDs from sequences, and re-optimizes."""
         from ai_brain.optimizer import optimize_tier_sequences
-        from ai_brain.pricing import exceeds_query_cost_limit
 
-        if max_cost_per_query_usd <= 0.0:
-            return []
-        removed = [
-            m.id
-            for m in self.list_models()
-            if exceeds_query_cost_limit(m, max_cost_per_query_usd) and self.delete_model(m.id)
-        ]
         if not removed:
             return []
         self.add_excluded_ids(
             model_ids=removed,
-            model_reasons={mid: "too_expensive" for mid in removed},
+            model_reasons={mid: reason for mid in removed},
         )
         drop_set = set(removed)
         for seq in self.list_sequences().values():
@@ -811,6 +807,29 @@ class BrainRepository:
             if not seq.manual_override:
                 self.upsert_sequence(seq)
         return removed
+
+    def prune_models_above_cost(self, max_cost_per_query_usd: float) -> list[str]:
+        """Entfernt Modelle oberhalb der Kostenobergrenze je Abfrage und bereinigt alle Sequenzen."""
+        from ai_brain.pricing import exceeds_query_cost_limit
+
+        if max_cost_per_query_usd <= 0.0:
+            return []
+        removed = [
+            m.id
+            for m in self.list_models()
+            if exceeds_query_cost_limit(m, max_cost_per_query_usd) and self.delete_model(m.id)
+        ]
+        return self._finalize_pruned_models(removed, reason="too_expensive")
+
+    def prune_models_per_family_cap(self, *, max_per_group: int = 3) -> list[str]:
+        """Begrenzt Modelle pro Anfangsname & Free/Paid-Bucket auf max. `max_per_group` (High/Mid/Low)."""
+        from ai_brain.family_cap import select_family_tier_representatives
+
+        if max_per_group <= 0:
+            return []
+        _, dropped = select_family_tier_representatives(self.list_models(), max_per_group=max_per_group)
+        removed = [m.id for m in dropped if self.delete_model(m.id)]
+        return self._finalize_pruned_models(removed, reason="family_cap")
 
     def list_tools(self, enabled_only: bool = False) -> list[ToolSpec]:
         res = self._executor.execute("SELECT payload_json FROM brain_tools ORDER BY id ASC")

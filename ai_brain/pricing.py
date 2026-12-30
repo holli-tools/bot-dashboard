@@ -35,6 +35,7 @@ _KNOWN_TOKEN_RATES_PER_1M: tuple[tuple[str, tuple[float, float]], ...] = (
     ("gemini-3.9-flash", (0.75, 3.75)),
     ("gemini-3.1-pro", (2.00, 12.00)),
     ("gemini-3-pro", (2.00, 12.00)),
+    ("gemini-4-helium", (0.75, 3.75)),
     ("gemini-4-hydrogen", (1.50, 7.50)),
     ("gemini-4-neon", (3.00, 15.00)),
     ("gemini-4-argon", (4.00, 20.00)),

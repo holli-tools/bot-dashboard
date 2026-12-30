@@ -1939,7 +1939,11 @@ def test_run_full_pipeline_executes_all_steps_with_automatic_basic_check(tmp_pat
     assert summary.discovery is not None and summary.discovery.added_models == ["m1"]
     assert summary.benchmark is not None and summary.benchmark.run_id == "pipe01"
     assert summary.unblock is not None and summary.unblock.unblocked_ids == ["ddg"]
-    assert summary.pruned_models == (("bad-m", ProbeStatus.ERROR),)
+    assert summary.pruned_models[0] == ("bad-m", ProbeStatus.ERROR)
+    capped_pruned_ids = {mid for mid, _ in summary.pruned_models[1:]}
+    assert capped_pruned_ids == {"gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"}
+    remaining_gemini_free = {m.id for m in brain.list_models() if m.id.startswith("gemini-") and m.is_free}
+    assert remaining_gemini_free == {"gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"}
     assert summary.basic_check is not None and summary.basic_check.include_paid is False
     assert progress_events[-1][0] == 1.0
     brain.auto_sync.assert_called_once()
@@ -6713,3 +6717,244 @@ def test_deepseek_peak_offpeak_cache_hit_and_variant_slugs(
         snap = pop_usage_snapshot()
         assert snap.cost_usd == pytest.approx(expected_peak, abs=1e-6)
     assert recorded_cached == [800, 800]
+
+
+def test_openrouter_paid_discovery_skips_batch_and_respects_cost_cap_before_slicing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ai_brain.discovery import _discover_openrouter_paid_models, auto_sync_catalog
+    from ai_brain.pricing import estimate_cost_per_query_usd
+
+    payload = json.dumps(
+        {
+            "data": [
+                # 6 :batch models that previously hijacked all 6 slots
+                *[
+                    {
+                        "id": f"anthropic/claude-opus-5.{i}:batch",
+                        "name": f"Anthropic: Claude Opus 5.{i} (Batch)",
+                        "pricing": {"prompt": "0.000002", "completion": "0.000010"},
+                    }
+                    for i in range(6)
+                ],
+                # Expensive non-batch models (> $0.010/query)
+                {
+                    "id": "anthropic/claude-opus-5.6",
+                    "name": "Anthropic: Claude Opus 5.6",
+                    "pricing": {"prompt": "0.000004", "completion": "0.000020"},
+                },
+                {
+                    "id": "anthropic/claude-sonnet-5.6",
+                    "name": "Anthropic: Claude Sonnet 5.6",
+                    "pricing": {"prompt": "0.000002", "completion": "0.000010"},
+                },
+                # Rolling ~ alias should be skipped
+                {
+                    "id": "~openai/gpt-luna-latest",
+                    "name": "OpenAI: GPT Luna Latest",
+                    "pricing": {"prompt": "0.0000001", "completion": "0.0000005"},
+                },
+                # Affordable High / Mid / Low Paid models <= $0.010/query
+                {
+                    "id": "openai/gpt-6.1-terra-pro",
+                    "name": "OpenAI: GPT-6.1 Terra Pro",
+                    "pricing": {"prompt": "0.000001", "completion": "0.000005"},
+                },
+                {
+                    "id": "deepseek/deepseek-v4.1-flash",
+                    "name": "DeepSeek: DeepSeek V4.1 Flash",
+                    "pricing": {"prompt": "0.00000005", "completion": "0.00000024"},
+                },
+                {
+                    "id": "anthropic/claude-haiku-5.5",
+                    "name": "Anthropic: Claude Haiku 5.5",
+                    "pricing": {"prompt": "0.0000001", "completion": "0.0000005"},
+                },
+                {
+                    "id": "openai/gpt-6-luna",
+                    "name": "OpenAI: GPT-6 Luna",
+                    "pricing": {"prompt": "0.0000001", "completion": "0.0000005"},
+                },
+            ]
+        }
+    ).encode("utf-8")
+
+    monkeypatch.setattr(
+        "ai_brain.discovery.safe_http_request",
+        lambda *_a, **_kw: (200, "https://openrouter.ai/api/v1/models", "application/json", payload),
+    )
+
+    found = _discover_openrouter_paid_models("sk-or-paid-live", max_cost_per_query_usd=0.010)
+    ids = [m.id for m in found]
+    assert not any("batch" in mid or ":" in m.model_id for m, mid in zip(found, ids, strict=True))
+    assert not any("opus" in mid or "sonnet" in mid for mid in ids)
+    assert all(estimate_cost_per_query_usd(m) <= 0.010 for m in found)
+    assert {
+        "or/openai/gpt-6.1-terra-pro",
+        "or/deepseek/deepseek-v4.1-flash",
+        "or/anthropic/claude-haiku-5.5",
+    } <= set(ids)
+
+    # Full auto_sync passes max_cost_per_query_usd into OpenRouter Paid discovery
+    repo = create_brain_repository(sqlite_path=tmp_path / "or_paid_sync.db")
+    summary = auto_sync_catalog(
+        repo,
+        BrainSecrets(openrouter_paid_api_key="sk-or-paid-live"),
+        verify_discovered=False,
+        include_paid=True,
+        max_cost_per_query_usd=0.010,
+    )
+    assert "openrouter-paid" in summary.checked_sources
+    assert "or/openai/gpt-6.1-terra-pro" in summary.added_models
+    assert "or/deepseek/deepseek-v4.1-flash" in summary.added_models
+    assert "or/anthropic/claude-haiku-5.5" in summary.added_models
+    repo.close()
+
+
+def test_family_cap_keeps_high_mid_low_per_starting_name_and_budget_tier(tmp_path: Path) -> None:
+    from ai_brain.family_cap import select_family_tier_representatives
+    from ai_brain.pricing import estimate_cost_per_query_usd
+
+    helium = AIModelSpec(
+        id="gemini-4-helium",
+        name="Gemini 4 Helium",
+        provider=ModelProvider.GOOGLE_GEMINI,
+        model_id="gemini-4-helium",
+        tier_hint=BrainTier.FREE,
+        is_free=True,
+        last_status=ProbeStatus.OK,
+    )
+    assert estimate_cost_per_query_usd(helium) == pytest.approx(0.006, abs=1e-6)
+
+    models = [
+        helium,
+        AIModelSpec(
+            id="gemini-3.8-flash",
+            name="Gemini 3.8 Flash",
+            provider=ModelProvider.GOOGLE_GEMINI,
+            model_id="gemini-3.8-flash",
+            is_free=True,
+            last_status=ProbeStatus.OK,
+        ),
+        AIModelSpec(
+            id="gemini-3.6-flash",
+            name="Gemini 3.6 Flash",
+            provider=ModelProvider.GOOGLE_GEMINI,
+            model_id="gemini-3.6-flash",
+            is_free=True,
+            last_status=ProbeStatus.OK,
+        ),
+        AIModelSpec(
+            id="gemini-3.5-flash-lite",
+            name="Gemini 3.5 Flash-Lite",
+            provider=ModelProvider.GOOGLE_GEMINI,
+            model_id="gemini-3.5-flash-lite",
+            is_free=True,
+            last_status=ProbeStatus.OK,
+        ),
+        AIModelSpec(
+            id="gemini-3.1-flash-lite",
+            name="Gemini 3.1 Flash-Lite",
+            provider=ModelProvider.GOOGLE_GEMINI,
+            model_id="gemini-3.1-flash-lite",
+            is_free=True,
+            last_status=ProbeStatus.OK,
+        ),
+        AIModelSpec(
+            id="gemini-2.5-flash-lite",
+            name="Gemini 2.5 Flash-Lite",
+            provider=ModelProvider.GOOGLE_GEMINI,
+            model_id="gemini-2.5-flash-lite",
+            is_free=True,
+            last_status=ProbeStatus.OK,
+        ),
+        # Separate Paid bucket for the same "Gemini" starting name
+        AIModelSpec(
+            id="gemini-4-neon",
+            name="Gemini 4 Neon",
+            provider=ModelProvider.GOOGLE_GEMINI,
+            model_id="gemini-4-neon",
+            tier_hint=BrainTier.PAID,
+            is_free=False,
+            last_status=ProbeStatus.OK,
+        ),
+        # Custom model must never be pruned
+        AIModelSpec(
+            id="gemini-custom-test",
+            name="Gemini Custom Test",
+            provider=ModelProvider.GOOGLE_GEMINI,
+            model_id="gemini-custom-test",
+            is_free=True,
+            source="custom",
+        ),
+        # OpenRouter Paid (>3 models) -> capped to 3 (High / Mid / Low) with sub-provider diversity
+        AIModelSpec(
+            id="or/openai/gpt-6.1-terra-pro",
+            name="OpenRouter: OpenAI: GPT-6.1 Terra Pro",
+            provider=ModelProvider.OPENAI_COMPATIBLE,
+            model_id="openai/gpt-6.1-terra-pro",
+            is_free=False,
+            input_cost_per_1m=1.0,
+            output_cost_per_1m=5.0,
+            last_status=ProbeStatus.OK,
+        ),
+        AIModelSpec(
+            id="or/deepseek/deepseek-v4-pro",
+            name="OpenRouter: DeepSeek: DeepSeek V4 Pro",
+            provider=ModelProvider.OPENAI_COMPATIBLE,
+            model_id="deepseek/deepseek-v4-pro",
+            is_free=False,
+            input_cost_per_1m=0.8,
+            output_cost_per_1m=2.0,
+            last_status=ProbeStatus.OK,
+        ),
+        AIModelSpec(
+            id="or/deepseek/deepseek-v4.1-flash",
+            name="OpenRouter: DeepSeek: DeepSeek V4.1 Flash",
+            provider=ModelProvider.OPENAI_COMPATIBLE,
+            model_id="deepseek/deepseek-v4.1-flash",
+            is_free=False,
+            input_cost_per_1m=0.05,
+            output_cost_per_1m=0.24,
+            last_status=ProbeStatus.OK,
+        ),
+        AIModelSpec(
+            id="or/anthropic/claude-haiku-5.5",
+            name="OpenRouter: Anthropic: Claude Haiku 5.5",
+            provider=ModelProvider.OPENAI_COMPATIBLE,
+            model_id="anthropic/claude-haiku-5.5",
+            is_free=False,
+            input_cost_per_1m=0.1,
+            output_cost_per_1m=0.5,
+            last_status=ProbeStatus.OK,
+        ),
+    ]
+
+    kept, dropped = select_family_tier_representatives(models, max_per_group=3)
+    kept_ids = {m.id for m in kept}
+    dropped_ids = {m.id for m in dropped}
+
+    assert {"gemini-4-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite"} <= kept_ids
+    assert {"gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"} <= dropped_ids
+    assert "gemini-4-neon" in kept_ids
+    assert "gemini-custom-test" in kept_ids
+    assert {
+        "or/openai/gpt-6.1-terra-pro",
+        "or/deepseek/deepseek-v4.1-flash",
+        "or/anthropic/claude-haiku-5.5",
+    } <= kept_ids
+    assert "or/deepseek/deepseek-v4-pro" in dropped_ids
+
+    # DB migration `family_cap_v1_pruned` trims existing DB on reopen and records `family_cap` reason
+    db_file = tmp_path / "family_cap_migrate.db"
+    repo = create_brain_repository(sqlite_path=db_file)
+    repo.set_meta("family_cap_v1_pruned", "")
+    repo.close()
+
+    migrated = create_brain_repository(sqlite_path=db_file)
+    assert migrated.get_meta("family_cap_v1_pruned") == "1"
+    gem_free = {m.id for m in migrated.list_models() if m.id.startswith("gemini-") and m.is_free}
+    assert gem_free == {"gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"}
+    reasons, _ = migrated.list_excluded_reasons()
+    assert reasons.get("gemini-3.6-flash") == "family_cap"
+    migrated.close()

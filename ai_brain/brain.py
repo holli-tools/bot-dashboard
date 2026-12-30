@@ -1326,11 +1326,13 @@ class AIWebsearchBrain:
                 executed.append("unblock")
             elif step_name == "prune":
                 cb = _slice_cb(cursor, span, f"{step_idx}/{total_steps} Prune")
-                cb(0.25, "Bereinige dauerhaft defekte & HTTP-202-Einträge...")
+                cb(0.25, "Bereinige dauerhaft defekte, überzählige & HTTP-202-Einträge...")
                 extra_pruned_models, pruned_tools = self.cleanup_unhealthy_items_with_status(
                     max_cost_per_query_usd=eff_max_cost,
                 )
                 pruned_models.extend(extra_pruned_models)
+                capped_ids = self._repo.prune_models_per_family_cap()
+                pruned_models.extend((mid, ProbeStatus.OK) for mid in capped_ids)
                 cb(1.0, "Bereinigung & Sequenz-Optimierung abgeschlossen.")
                 executed.append("prune")
             elif step_name == "basic_check":

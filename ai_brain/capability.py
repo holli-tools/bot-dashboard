@@ -48,9 +48,9 @@ def is_deliberate_reasoning_model(model: AIModelSpec) -> bool:
 
 
 def is_frontier_fast_model(model: AIModelSpec) -> bool:
-    """Erkennt schnelle Frontier-Modelle (Neon/Hydrogen/Sonnet), ideal für Paid-Sequencing."""
+    """Erkennt schnelle Frontier-Modelle (Neon/Hydrogen/Helium/Sonnet), ideal für Paid-Sequencing."""
     slug = _model_slug(model)
-    return any(tok in slug for tok in ("neon", "hydrogen", "sonnet"))
+    return any(tok in slug for tok in ("neon", "hydrogen", "helium", "sonnet"))
 
 
 def _score_gemini_capability(slug: str, major: int, minor: int) -> float:
@@ -65,6 +65,8 @@ def _score_gemini_capability(slug: str, major: int, minor: int) -> float:
         return min(94.5, 72.5 + gen * 5.6)
     if "hydrogen" in slug:
         return min(92.5, 69.5 + gen * 5.75)
+    if "helium" in slug:
+        return min(91.5, 68.5 + gen * 5.75)
     if _LITE_WORD_RE.search(slug):
         return min(80.0, 49.0 + gen * 6.0)
     return min(90.0, 62.5 + gen * 6.3)
@@ -91,8 +93,16 @@ def _score_named_family_capability(slug: str) -> float | None:
         if _MINI_OR_SMALL_RE.search(slug):
             return 75.0
         if "gpt-6" in slug:
+            if "luna" in slug:
+                return 84.0 if _PRO_WORD_RE.search(slug) else 80.0
+            if "terra" in slug:
+                return 94.0 if _PRO_WORD_RE.search(slug) else 92.5
             return 96.0
         if "gpt-5" in slug:
+            if "luna" in slug:
+                return 81.5 if _PRO_WORD_RE.search(slug) else 78.5
+            if "terra" in slug:
+                return 92.0 if _PRO_WORD_RE.search(slug) else 90.5
             return 94.5
         return 86.0
     if "deepseek-v4-pro" in slug or ("deepseek" in slug and _PRO_WORD_RE.search(slug)):

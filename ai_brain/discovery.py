@@ -17,6 +17,13 @@ from ai_brain.capability import estimate_model_capability, infer_model_tier
 from ai_brain.catalog import build_default_models, build_default_tools
 from ai_brain.enums import BrainTier, ModelProvider, ProbeStatus, ToolCategory
 from ai_brain.exceptions import BrainValidationError
+from ai_brain.family_cap import (
+    MAX_MODELS_PER_FAMILY_BUCKET,
+    classify_model_band,
+    rank_model_for_band,
+    resolve_model_family_prefix,
+    resolve_model_subprovider,
+)
 from ai_brain.llm_runner import UnifiedLLMRunner
 from ai_brain.models import AIModelSpec, BrainSecrets, ToolSpec
 from ai_brain.optimizer import optimize_tier_sequences
@@ -340,6 +347,33 @@ def _parse_openrouter_per_1m(raw_val: object) -> float:
         return 0.0
 
 
+_OPENROUTER_NON_CHAT_PARTS: tuple[str, ...] = (
+    "embedding",
+    "tts",
+    "whisper",
+    "audio",
+    "image",
+    "imagen",
+    "veo",
+    "lyria",
+    "moderation",
+    "guard",
+    "-codex",
+    "multi-agent",
+)
+_OPENROUTER_PAID_PREFIXES: tuple[str, ...] = (
+    "anthropic/claude-",
+    "openai/gpt-6",
+    "openai/gpt-5",
+    "openai/o3",
+    "openai/o4",
+    "deepseek/deepseek-",
+    "qwen/qwen3",
+    "meta-llama/llama-4",
+    "x-ai/grok-",
+)
+
+
 def _discover_openrouter_free_models(api_key: str) -> list[AIModelSpec]:
     status, _, _, body = safe_http_request(
         "GET",
@@ -353,9 +387,12 @@ def _discover_openrouter_free_models(api_key: str) -> list[AIModelSpec]:
     specs: list[AIModelSpec] = []
     for entry in _parse_data_entries_resilient(body):
         mid = str(entry.get("id") or "").strip()
+        low = mid.lower()
         pricing = entry.get("pricing") or {}
         is_zero = str(pricing.get("prompt", "")) == "0" and str(pricing.get("completion", "")) == "0"
         if not (mid.endswith(":free") or is_zero):
+            continue
+        if any(skip in low for skip in _OPENROUTER_NON_CHAT_PARTS):
             continue
         safe_id = _build_safe_discovered_id("or/", mid, "OpenRouter-ID")
         if not safe_id:
@@ -384,8 +421,58 @@ def _discover_openrouter_free_models(api_key: str) -> list[AIModelSpec]:
     return specs[:24]
 
 
-def _discover_openrouter_paid_models(api_key: str) -> list[AIModelSpec]:
-    """Erkennt kuratierte Top-Frontier-Paid-Modelle über OpenRouter (nur bei Paid-Opt-In)."""
+def _select_openrouter_paid_candidates(specs: list[AIModelSpec], limit: int = 6) -> list[AIModelSpec]:
+    """Selects up to `limit` OpenRouter paid models balanced across High/Mid/Low and sub-providers."""
+    if len(specs) <= limit:
+        return sorted(specs, key=rank_model_for_band, reverse=True)
+
+    buckets: dict[str, list[AIModelSpec]] = {"high": [], "mid": [], "low": []}
+    for spec in specs:
+        buckets[classify_model_band(spec)].append(spec)
+    for pool in buckets.values():
+        pool.sort(key=rank_model_for_band, reverse=True)
+
+    picked: list[AIModelSpec] = []
+    picked_ids: set[str] = set()
+    used_vendors: set[str] = set()
+
+    def _take_next(pool: list[AIModelSpec], *, require_new_vendor: bool) -> AIModelSpec | None:
+        for cand in pool:
+            if cand.id in picked_ids:
+                continue
+            if require_new_vendor and resolve_model_subprovider(cand) in used_vendors:
+                continue
+            return cand
+        return None
+
+    # Round-robin across High -> Mid -> Low (2 passes for resilient backups per band).
+    for _pass in range(2):
+        for band in ("high", "mid", "low"):
+            if len(picked) >= limit:
+                return picked
+            cand = _take_next(buckets[band], require_new_vendor=True) or _take_next(
+                buckets[band], require_new_vendor=False
+            )
+            if cand is not None:
+                picked.append(cand)
+                picked_ids.add(cand.id)
+                used_vendors.add(resolve_model_subprovider(cand))
+
+    if len(picked) < limit:
+        rest = sorted((s for s in specs if s.id not in picked_ids), key=rank_model_for_band, reverse=True)
+        for cand in rest:
+            if len(picked) >= limit:
+                break
+            picked.append(cand)
+    return picked
+
+
+def _discover_openrouter_paid_models(
+    api_key: str,
+    *,
+    max_cost_per_query_usd: float | None = None,
+) -> list[AIModelSpec]:
+    """Erkennt kuratierte Paid-Modelle über OpenRouter (High/Mid/Low innerhalb des Kostenlimits)."""
     status, _, _, body = safe_http_request(
         "GET",
         "https://openrouter.ai/api/v1/models",
@@ -395,12 +482,14 @@ def _discover_openrouter_paid_models(api_key: str) -> list[AIModelSpec]:
     )
     if status != 200 or not body:
         return []
-    frontier_prefixes = ("anthropic/claude-", "openai/gpt-5", "openai/o3", "deepseek/deepseek-r1")
     specs: list[AIModelSpec] = []
     for entry in _parse_data_entries_resilient(body):
         mid = str(entry.get("id") or "").strip()
         low = mid.lower()
-        if not low or low.endswith(":free") or not low.startswith(frontier_prefixes):
+        # Route-Modifier wie `:batch`, `:free`, `:extended`, `:nitro`, `:online` & `~`-Aliase überspringen.
+        if not low or ":" in low or low.startswith("~") or not low.startswith(_OPENROUTER_PAID_PREFIXES):
+            continue
+        if any(skip in low for skip in _OPENROUTER_NON_CHAT_PARTS):
             continue
         display = str(entry.get("name") or mid).strip()
         if is_preview_or_experimental_model(mid, display):
@@ -429,14 +518,15 @@ def _discover_openrouter_paid_models(api_key: str) -> list[AIModelSpec]:
             max_rpm=45,
             source="auto_discovered",
             origin_apps=["openrouter-paid-discovery"],
-            notes="Paid Frontier-Modell über OpenRouter (`allow_paid=True`).",
+            notes="Paid-Modell über OpenRouter (`allow_paid=True`).",
             input_cost_per_1m=in_cost,
             output_cost_per_1m=out_cost,
         )
-        if estimate_model_capability(spec) >= 88.0:
+        if exceeds_query_cost_limit(spec, max_cost_per_query_usd):
+            continue
+        if estimate_model_capability(spec) >= 68.0:
             specs.append(spec)
-    specs.sort(key=lambda m: (estimate_model_capability(m), -(m.input_cost_per_1m or 0.0)), reverse=True)
-    return specs[:6]
+    return _select_openrouter_paid_candidates(specs, limit=6)
 
 
 _DEEPSEEK_SKIP_PARTS = ("embedding", "tts", "whisper", "audio", "image")
@@ -661,6 +751,8 @@ def _resolve_retry_model_ids(
             if excluded_reasons.get(mid, "") in {"quota_limited", "error", "legacy", "too_expensive"}
             and not infer_model_is_free(mid)
         )
+    # Vormals wegen Kostenlimit ausgeschlossene Modelle bei passendem Limit wieder zulassen (`_collect` prüft Limit erneut)
+    retry.update(mid for mid in excluded_models if excluded_reasons.get(mid, "") == "too_expensive")
     return retry
 
 
@@ -779,7 +871,14 @@ def auto_sync_catalog(
             except Exception as exc:  # noqa: BLE001
                 warnings.append(f"searx.space Discovery: {exc}")
 
-    existing_ids = {m.id for m in repo.list_models()}
+    existing_models = repo.list_models()
+    existing_ids = {m.id for m in existing_models}
+    family_bucket_counts: dict[tuple[str, bool], int] = {}
+    for existing_m in existing_models:
+        if existing_m.source == "custom":
+            continue
+        fkey = (resolve_model_family_prefix(existing_m), bool(existing_m.is_free))
+        family_bucket_counts[fkey] = family_bucket_counts.get(fkey, 0) + 1
     candidates: list[AIModelSpec] = []
     seen_candidates: set[str] = set()
 
@@ -796,8 +895,11 @@ def auto_sync_catalog(
                 skipped_too_expensive.append(spec.id)
                 continue
             if spec.id in excluded_models and spec.id not in retry_ids:
-                skipped_excluded.append(spec.id)
-                continue
+                reason = excluded_m_reasons.get(spec.id, "")
+                fkey = (resolve_model_family_prefix(spec), bool(spec.is_free))
+                if reason != "family_cap" or family_bucket_counts.get(fkey, 0) >= MAX_MODELS_PER_FAMILY_BUCKET:
+                    skipped_excluded.append(spec.id)
+                    continue
             candidates.append(spec)
             collected_here += 1
             if limit > 0 and collected_here >= limit:
@@ -856,9 +958,15 @@ def auto_sync_catalog(
     if include_paid and or_paid_key:
         sources.append("openrouter-paid")
         if on_progress:
-            on_progress(0.52, "Frage OpenRouter Paid-Frontier-Modelle ab...")
+            on_progress(0.52, "Frage OpenRouter Paid-Modelle ab...")
         try:
-            _collect(_discover_openrouter_paid_models(or_paid_key), limit=6)
+            _collect(
+                _discover_openrouter_paid_models(
+                    or_paid_key,
+                    max_cost_per_query_usd=max_cost_per_query_usd,
+                ),
+                limit=6,
+            )
         except Exception as exc:
             warnings.append(f"OpenRouter Paid-Discovery: {exc}")
 
