@@ -93,7 +93,7 @@ class TestSanitizationAndAuth:
         assert sanitize_display_url("javascript:alert(1)") == "#"
         assert sanitize_display_url("https://immoscout24.de/expose/1") == "https://immoscout24.de/expose/1"
         assert "&lt;script&gt;" in escape_html("<script>alert(1)</script>")
-        assert mask_email_for_log("alice@example.com") == "h***@example.de"
+        assert mask_email_for_log("alice@example.com") == "a***@example.com"
         assert compute_item_fingerprint("https://a.de/1/", "Titel") == compute_item_fingerprint("https://a.de/1", "Andere")
 
     def test_hmac_tokens_and_rate_limiter(self) -> None:

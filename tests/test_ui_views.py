@@ -142,7 +142,7 @@ def test_format_iso_timestamp_and_workflow_file_url() -> None:
 
     assert (
         build_turso_dashboard_url("libsql://alert-bot-demo.aws-eu-west-1.turso.io")
-        == "https://app.turso.tech/hschenke/databases/alert-bot"
+        == "https://app.turso.tech/demo/databases/alert-bot"
     )
     assert (
         build_turso_dashboard_url(
