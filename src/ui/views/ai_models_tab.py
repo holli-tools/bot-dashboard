@@ -16,7 +16,7 @@ from ai_brain import (
     SecretStatusEntry,
     compute_model_power_score,
     compute_paid_value_score,
-    estimate_cost_per_query_usd,
+    estimate_cost_per_query_cents,
     format_model_budget_label,
     is_decision_api_available,
 )
@@ -181,7 +181,7 @@ def render_models_tab(
             "Status": format_model_status_badge(m),
             "Power": compute_model_power_score(m),
             "P/L": compute_paid_value_score(m, BrainTier.PAID),
-            "Kosten/Abfrage": estimate_cost_per_query_usd(m),
+            "Kosten/Abfrage": estimate_cost_per_query_cents(m),
             "Diagnose": m.last_error or "–",
         }
         for m in visible
@@ -212,12 +212,12 @@ def render_models_tab(
                 help="Preis-Leistungs-Score im Paid-Betrieb (Stärke, Latenz & Kosten je Abfrage).",
             ),
             "Kosten/Abfrage": st.column_config.NumberColumn(
-                "Paid $/Abfrage",
-                format="$%.3f",
+                "Paid ¢/Abfrage",
+                format="%.2f¢",
                 width="small",
                 help=(
-                    "Paid-Schätzkosten in USD pro Standard-Abfrage (3.000 Input + 1.000 Output inkl. Thinking) "
-                    "— z. B. $0.012 (~83 Abfragen pro $1). Free-Tier: $0."
+                    "Paid-Schätzkosten in US-Cent pro Standard-Abfrage (3.000 Input + 1.000 Output inkl. Thinking) "
+                    "— z. B. 0.04¢ (DeepSeek V4.1 Flash) oder 0.60¢ (Gemini 4 Helium). Free-Tier: 0.00¢."
                 ),
             ),
             "Budget": st.column_config.TextColumn("Budget", width="small"),

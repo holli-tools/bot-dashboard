@@ -6958,3 +6958,97 @@ def test_family_cap_keeps_high_mid_low_per_starting_name_and_budget_tier(tmp_pat
     reasons, _ = migrated.list_excluded_reasons()
     assert reasons.get("gemini-3.6-flash") == "family_cap"
     migrated.close()
+
+
+def test_format_pipeline_feedback_green_with_still_blocked_and_clear_summary() -> None:
+    from ai_brain import (
+        BasicCheckItem,
+        BasicCheckReport,
+        BenchmarkReport,
+        BrainTier,
+        DiscoverySummary,
+        PipelineSummary,
+        ProbeStatus,
+        TierSequenceConfig,
+        UnblockSummary,
+    )
+    from src.ui.views.ai_task_overlay import format_pipeline_feedback
+
+    summary = PipelineSummary(
+        executed_steps=("discover", "benchmark", "unblock", "prune", "basic_check"),
+        discovery=DiscoverySummary(
+            added_models=[f"m{i}" for i in range(6)],
+            recovered_models=["m-rec"],
+        ),
+        benchmark=BenchmarkReport(
+            run_id="360d7dcb-8e2",
+            started_at="2026-12-30T15:00:00+00:00",
+            finished_at="2026-12-30T15:00:05+00:00",
+            test_query="test",
+            test_url="https://example.com",
+            healthy_models_count=15,
+            healthy_tools_count=11,
+            sequences={
+                BrainTier.FREE.value: TierSequenceConfig(
+                    tier=BrainTier.FREE,
+                    search_tool_sequence=["firecrawl_search", "google_news_rss", "wikipedia_api"],
+                )
+            },
+        ),
+        unblock=UnblockSummary(
+            checked_blocked=["tavily_search", "brave_search"],
+            still_blocked={"tavily_search": "Quota 429", "brave_search": "Blocked"},
+        ),
+        pruned_models=(
+            ("m-old-1", ProbeStatus.OK),
+            ("m-old-2", ProbeStatus.OK),
+            ("m-old-3", ProbeStatus.OK),
+        ),
+        basic_check=BasicCheckReport(
+            checked_at="2026-12-30T15:00:06+00:00",
+            include_paid=True,
+            passed_count=9,
+            failed_count=0,
+            total_cost_usd=0.0004,
+            decision_check=BasicCheckItem(
+                check_id="decision_api",
+                label="Decision",
+                passed=True,
+                skipped=False,
+                latency_ms=148,
+                model_used="gemini-decision-2",
+            ),
+        ),
+    )
+
+    level, msg = format_pipeline_feedback(summary)
+    assert level == "success"
+    assert "✅ Sync & Optimize OK" in msg
+    assert "15 Models & 11 Tools aktiv" in msg
+    assert "+6 neue Modelle, 1 erholt, 3 Modelle entfernt" in msg
+    assert "Basic Check (Hybrid): 9/9 OK" in msg
+    assert "`gemini-decision-2` Online (148 ms)" in msg
+    assert "Weiterhin gesperrt (2):" in msg
+    assert "`tavily_search`" in msg
+    assert "0/2 entsperrt" not in msg
+    assert "360d7dcb-8e2" not in msg
+
+    offline_summary = PipelineSummary(
+        executed_steps=("basic_check",),
+        basic_check=BasicCheckReport(
+            checked_at="2026-12-30T15:00:06+00:00",
+            passed_count=6,
+            failed_count=0,
+            decision_check=BasicCheckItem(
+                check_id="decision_api",
+                label="Decision",
+                passed=False,
+                skipped=False,
+                model_used="gemini-decision-2",
+            ),
+        ),
+    )
+    warn_level, warn_msg = format_pipeline_feedback(offline_summary)
+    assert warn_level == "warning"
+    assert "⚠️ Sync & Optimize mit Hinweisen" in warn_msg
+    assert "Offline (fallback active)" in warn_msg

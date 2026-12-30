@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
 import streamlit as st
@@ -388,53 +388,112 @@ def format_discover_feedback(summary: DiscoverySummary, *, prefix: str = "Discov
     return level, f"{prefix} ({', '.join(summary.checked_sources)}): {', '.join(parts)}{note_txt}.{warn_txt}"
 
 
+def _format_id_preview(ids: Sequence[str], *, limit: int = 3) -> str:
+    """Formatiert eine kurze Vorschau von bis zu `limit` IDs in Backticks."""
+    shown = [f"`{item}`" for item in ids[:limit]]
+    rest = len(ids) - len(shown)
+    return ", ".join(shown) + (f" (+{rest})" if rest > 0 else "")
+
+
+def _format_pipeline_catalog_line(summary: PipelineSummary) -> str | None:
+    """Fasst Discover- und Prune-Änderungen kompakt in Klartext zusammen."""
+    if summary.discovery is None and "prune" not in summary.executed_steps:
+        return None
+    parts: list[str] = []
+    if summary.discovery is not None:
+        add_m = len(summary.discovery.added_models)
+        add_t = len(summary.discovery.added_tools)
+        rec = len(summary.discovery.recovered_models)
+        if add_m:
+            parts.append(f"+{add_m} {'neues Modell' if add_m == 1 else 'neue Modelle'}")
+        if add_t:
+            parts.append(f"+{add_t} {'neues Tool' if add_t == 1 else 'neue Tools'}")
+        if rec:
+            parts.append(f"{rec} erholt")
+    if "prune" in summary.executed_steps:
+        rem_m = len(summary.pruned_models)
+        rem_t = len(summary.pruned_tools)
+        if rem_m:
+            parts.append(f"{rem_m} {'Modell' if rem_m == 1 else 'Modelle'} entfernt")
+        if rem_t:
+            parts.append(f"{rem_t} {'Tool' if rem_t == 1 else 'Tools'} entfernt")
+    return f"- **Katalog:** {', '.join(parts) if parts else 'Keine Änderungen'}"
+
+
+def _format_pipeline_unblock_line(summary: PipelineSummary) -> str | None:
+    """Formatiert entsperrte sowie weiterhin gesperrte Tools klar ohne Warnungs-Anschein."""
+    u = summary.unblock
+    if u is None:
+        return None
+    parts: list[str] = []
+    if u.unblocked_ids:
+        parts.append(f"**Entsperrt ({len(u.unblocked_ids)}):** {_format_id_preview(u.unblocked_ids)}")
+    if u.activated_alternatives:
+        parts.append(
+            f"**Alternativen aktiviert ({len(u.activated_alternatives)}):** "
+            f"{_format_id_preview(u.activated_alternatives)}"
+        )
+    if u.still_blocked:
+        blocked_ids = list(u.still_blocked.keys())
+        parts.append(f"**Weiterhin gesperrt ({len(blocked_ids)}):** {_format_id_preview(blocked_ids)}")
+    return ("- " + " · ".join(parts)) if parts else None
+
+
+def _format_pipeline_basic_check_line(summary: PipelineSummary) -> str | None:
+    """Formatiert Basic Check und Decision Pre-Filter platzsparend auf einer Zeile."""
+    bc = summary.basic_check
+    if bc is None:
+        return None
+    exec_cnt = bc.passed_count + bc.failed_count
+    scope_txt = "Hybrid" if bc.include_paid else "Free"
+    cost_txt = f" · ~${bc.total_cost_usd:.4f}" if (bc.include_paid and bc.total_cost_usd > 0.0) else ""
+    skip_txt = f", {bc.skipped_count} übersprungen" if bc.skipped_count else ""
+    line = f"- **Basic Check ({scope_txt}): {bc.passed_count}/{exec_cnt} OK**{skip_txt}{cost_txt}"
+    if bc.decision_check is None:
+        return line
+    dc = bc.decision_check
+    d_model = dc.model_used or "gemini-decision-2"
+    if dc.skipped:
+        state = "Skipped"
+    elif dc.passed:
+        state = f"Online ({dc.latency_ms} ms)"
+    else:
+        state = "Offline (fallback active)"
+    return f"{line} · **Decision Pre-Filter:** `{d_model}` {state}"
+
+
 def format_pipeline_feedback(summary: PipelineSummary) -> tuple[str, str]:
     """Formatiert das Gesamtergebnis des kombinierten AI-Brain-Ablaufs übersichtlich und gut lesbar."""
     if not summary.executed_steps:
         return "warning", "Kein Ablauf-Schritt ausgewählt — bitte mindestens eine Option unter 'Ablauf-Optionen' aktivieren."
 
-    lines: list[str] = ["**🚀 Sync & Optimize abgeschlossen**"]
-    if summary.discovery is not None:
-        d = summary.discovery
-        rec = f", {len(d.recovered_models)} recovered" if d.recovered_models else ""
-        lines.append(f"- **Discover:** +{len(d.added_models)}M / +{len(d.added_tools)}T{rec}")
-    if summary.benchmark is not None:
-        b = summary.benchmark
-        free_seq = b.sequences.get(BrainTier.FREE.value)
-        free_top = " → ".join(free_seq.search_tool_sequence[:3]) if free_seq else "–"
-        lines.append(
-            f"- **Benchmark** `{b.run_id}`: **{b.healthy_tools_count}T / {b.healthy_models_count}M OK** (Free: `{free_top or '–'}`)"
-        )
-    maint_parts: list[str] = []
-    if summary.unblock is not None and (summary.unblock.checked_blocked or summary.unblock.activated_alternatives):
-        u = summary.unblock
-        maint_parts.append(f"**Unblock:** {len(u.unblocked_ids)}/{len(u.checked_blocked)} entsperrt")
-    if "prune" in summary.executed_steps:
-        maint_parts.append(f"**Prune:** -{len(summary.pruned_models)}M / -{len(summary.pruned_tools)}T")
-    if maint_parts:
-        lines.append("- " + " · ".join(maint_parts))
-    if summary.basic_check is not None:
-        bc = summary.basic_check
-        exec_cnt = bc.passed_count + bc.failed_count
-        scope_txt = "Hybrid" if bc.include_paid else "Free"
-        cost_txt = f" · ~${bc.total_cost_usd:.4f}" if (bc.include_paid and bc.total_cost_usd > 0.0) else ""
-        skip_txt = f", {bc.skipped_count} übersprungen" if bc.skipped_count else ""
-        lines.append(f"- **Basic Check ({scope_txt}): {bc.passed_count}/{exec_cnt} OK**{skip_txt}{cost_txt}")
-        if bc.decision_check is not None:
-            dc = bc.decision_check
-            d_model = dc.model_used or "gemini-decision-2"
-            if dc.skipped:
-                lines.append(f"- **Decision Pre-Filter:** `{d_model}` Skipped")
-            elif dc.passed:
-                lines.append(f"- **Decision Pre-Filter:** `{d_model}` Online ({dc.latency_ms} ms)")
-            else:
-                lines.append(f"- **Decision Pre-Filter:** `{d_model}` Offline (fallback active)")
-    if summary.warnings:
-        lines.append(f"- **Hinweise:** {'; '.join(summary.warnings[:3])}")
-
+    dc = summary.basic_check.decision_check if summary.basic_check is not None else None
+    decision_offline = bool(dc is not None and not dc.skipped and not dc.passed)
     has_warn = (
         bool(summary.warnings)
-        or bool(summary.unblock and summary.unblock.still_blocked)
         or bool(summary.basic_check and summary.basic_check.failed_count > 0)
+        or decision_offline
     )
+    headline = "**⚠️ Sync & Optimize mit Hinweisen**" if has_warn else "**✅ Sync & Optimize OK**"
+    if summary.benchmark is not None:
+        b = summary.benchmark
+        headline += f" · {b.healthy_models_count} Models & {b.healthy_tools_count} Tools aktiv"
+    lines: list[str] = [headline]
+
+    for maybe_line in (
+        _format_pipeline_catalog_line(summary),
+        _format_pipeline_basic_check_line(summary),
+    ):
+        if maybe_line:
+            lines.append(maybe_line)
+    if summary.benchmark is not None:
+        free_seq = summary.benchmark.sequences.get(BrainTier.FREE.value)
+        free_top = " → ".join(free_seq.search_tool_sequence[:3]) if free_seq else ""
+        if free_top:
+            lines.append(f"- **Free Search:** `{free_top}`")
+    unblock_line = _format_pipeline_unblock_line(summary)
+    if unblock_line:
+        lines.append(unblock_line)
+    if summary.warnings:
+        lines.append(f"- **Hinweise:** {'; '.join(summary.warnings[:3])}")
     return ("warning" if has_warn else "success"), "\n".join(lines)

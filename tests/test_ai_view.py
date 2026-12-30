@@ -111,7 +111,7 @@ def test_create_dashboard_brain_bridge_and_apptest_render(
     assert "💰 Paid" in fallback_html
     assert "ai-seq-grid" in fallback_html
 
-    # Tab 1 (AI) & Tab 2 (Tools): ohne Tier-/Latenz-/ID-Spalten, mit USD-Kosten/Abfrage & Einzel-Test-Button
+    # Tab 1 (AI) & Tab 2 (Tools): ohne Tier-/Latenz-/ID-Spalten, mit Cent-Kosten/Abfrage & Einzel-Test-Button
     assert not any("0%-Standard" in c.value for c in at.tabs[1].caption)
     models_df = at.tabs[1].dataframe[0].value
     tools_df = at.tabs[2].dataframe[0].value
@@ -121,7 +121,7 @@ def test_create_dashboard_brain_bridge_and_apptest_render(
     assert "Kosten/Abfrage" in models_df.columns
     assert "Budget" in models_df.columns
     assert any("🌱 Free / 💰 Paid" in str(val) for val in models_df["Budget"])
-    assert any(abs(float(val) - 0.012) < 1e-6 for val in models_df["Kosten/Abfrage"])
+    assert any(abs(float(val) - 1.2) < 1e-6 for val in models_df["Kosten/Abfrage"])
     assert "ID" not in tools_df.columns
     assert "Latenz (ms)" not in tools_df.columns
     assert "Score" in tools_df.columns
@@ -257,8 +257,11 @@ def test_ai_brain_unified_pipeline_button_runs_overlay_outside_columns(tmp_path:
     assert abs(brain.run_full_pipeline.call_args.kwargs["max_cost_per_query_usd"] - 0.025) < 1e-6
     assert spinner_depths == [0]
     assert session_state["ai_brain_feedback"]["level"] == "success"
-    assert "run999" in session_state["ai_brain_feedback"]["message"]
-    assert "Basic Check (Free): 2/2 OK" in session_state["ai_brain_feedback"]["message"]
+    fb_msg = session_state["ai_brain_feedback"]["message"]
+    assert "✅ Sync & Optimize OK" in fb_msg
+    assert "3 Models & 10 Tools aktiv" in fb_msg
+    assert "Entsperrt (1):" in fb_msg
+    assert "Basic Check (Free): 2/2 OK" in fb_msg
 
 
 def test_ai_brain_sequences_auto_managed_with_expandable_overflow_details(
