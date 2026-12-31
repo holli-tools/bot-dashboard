@@ -32,7 +32,7 @@ def _make_snapshot(app_id: str, title: str, *, is_integrated: bool = False) -> A
         app_id=app_id,
         title=title,
         streamlit_url="" if is_integrated else f"https://{app_id}.streamlit.app/",
-        github_repo=f"hschenke/{app_id}",
+        github_repo=f"holli-tools/{app_id}",
         turso_url=f"libsql://{app_id}.turso.io",
         turso_auth_token="tok",
         icon="🔔" if is_integrated else "📰",
@@ -110,23 +110,23 @@ def test_alert_settings_do_not_fallback_to_dashboard_turso(monkeypatch) -> None:
 
 
 def test_discovery_excludes_alert_bot_builtin() -> None:
-    settings = AppSettings(streamlit_cloud_user="hschenke", dashboard_repo="hschenke/bot-dashboard")
+    settings = AppSettings(streamlit_cloud_user="holli-tools", dashboard_repo="holli-tools/bot-dashboard")
     assert _is_excluded_app(
         app_id="alert_bot",
-        github_repo="hschenke/alert-bot",
+        github_repo="holli-tools/alert-bot",
         app_url="https://alert-bot.streamlit.app",
         settings=settings,
     )
     assert not _is_excluded_app(
         app_id="news_aggregator_bot",
-        github_repo="hschenke/news-aggregator-bot",
+        github_repo="holli-tools/news-aggregator-bot",
         app_url="https://news-bot.streamlit.app",
         settings=settings,
     )
 
 
 def test_coordinator_appends_integrated_alert_bot_db_without_url_probe() -> None:
-    settings = AppSettings(dashboard_repo="hschenke/bot-dashboard")
+    settings = AppSettings(dashboard_repo="holli-tools/bot-dashboard")
     url_probe = MagicMock()
     github_probe = MagicMock()
     db_inspector = MagicMock()

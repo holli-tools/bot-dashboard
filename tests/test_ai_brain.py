@@ -2478,7 +2478,7 @@ def test_access_logging_auto_detects_caller_env_records_success_failure_and_reda
 
     # 1. Herkunfts-Erkennung (Wer & Wo) ohne explizite Parameter
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
-    monkeypatch.setenv("GITHUB_REPOSITORY", "hschenke/alert-bot")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "holli-tools/alert-bot")
     monkeypatch.setenv("GITHUB_WORKFLOW", "Check Alerts")
     assert detect_caller_app() == "Alert-Bot"
     assert detect_runtime_environment() == "GitHub Actions · Check Alerts"
@@ -2502,7 +2502,7 @@ def test_access_logging_auto_detects_caller_env_records_success_failure_and_reda
     fleet_key, _ = admin.issue_fleet_key()
 
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
-    monkeypatch.setenv("GITHUB_REPOSITORY", "hschenke/alert-bot")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "holli-tools/alert-bot")
     monkeypatch.setenv("GITHUB_WORKFLOW", "check_alerts")
     monkeypatch.delenv("STREAMLIT_SHARING_MODE", raising=False)
     monkeypatch.setenv("AI_BRAIN_KEY", fleet_key)
@@ -2606,7 +2606,7 @@ def test_app_brain_policy_defaults_persistence_auto_tier_and_isolation(
     admin = AIWebsearchBrain.for_dashboard(create_brain_repository(sqlite_path=db_file))
     fleet_key, _ = admin.issue_fleet_key()
 
-    monkeypatch.setenv("GITHUB_REPOSITORY", "hschenke/alert-bot")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "holli-tools/alert-bot")
     monkeypatch.setenv("AI_BRAIN_KEY", fleet_key)
 
     captured_search: list[tuple[BrainTier, bool, bool | None]] = []
@@ -4014,7 +4014,7 @@ def test_v030_video_analysis_structured_text_failover_cleanup_and_caller(
 
     # 1. Caller-Erkennung für youtube-upload-bot
     assert normalize_caller_label("youtube-upload-bot") == "YouTube-Upload-Bot"
-    assert normalize_caller_label("hschenke/youtube-upload-bot") == "YouTube-Upload-Bot"
+    assert normalize_caller_label("holli-tools/youtube-upload-bot") == "YouTube-Upload-Bot"
     assert detect_caller_app(explicit_caller="YouTube-Upload-Bot") == "YouTube-Upload-Bot"
 
     db_file = tmp_path / "video_brain.db"

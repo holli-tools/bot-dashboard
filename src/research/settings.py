@@ -28,7 +28,7 @@ from src.research.enums import EmailProvider, ResearchDepth, WorkerMode
 logger = logging.getLogger(__name__)
 DEFAULT_RESEARCH_YAML: Path = PROJECT_ROOT / "config" / "research_settings.yaml"
 DEFAULT_RESEARCH_EMAIL_FROM: str = "Research Bot <onboarding@resend.dev>"
-DEFAULT_RESEARCH_GITHUB_REPO: str = "hschenke/bot-dashboard"
+DEFAULT_RESEARCH_GITHUB_REPO: str = "holli-tools/bot-dashboard"
 DEFAULT_RESEARCH_WORKFLOW_FILE: str = "run_research.yaml"
 
 

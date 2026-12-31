@@ -50,7 +50,7 @@ class SafeHttpFetcher:
         self._session = requests.Session()
         self._session.headers.update(
             {
-                "User-Agent": "Mozilla/5.0 (compatible; AlertBot/0.1; +https://github.com/hschenke/alert-bot)",
+                "User-Agent": "Mozilla/5.0 (compatible; AlertBot/0.1; +https://github.com/holli-tools/alert-bot)",
                 "Accept": "text/html,application/xhtml+xml,application/xml,application/json;q=0.9,*/*;q=0.8",
                 "Accept-Language": "de-DE,de;q=0.9,en;q=0.8",
             }

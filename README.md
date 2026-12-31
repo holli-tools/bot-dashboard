@@ -31,7 +31,7 @@ Zusätzlich stellt dieses Repository mit [`ai_brain`](ai_brain/__init__.py) ein 
 In jeder angeschlossenen App genügt **1 Eintrag** in `requirements*.txt` (zieht automatisch immer die aktuelle `main`-Version ohne Streamlit-Ballast) sowie **derselbe kompakte Flotten-Key (`AI_BRAIN_KEY`)** aus dem Dashboard-Tab **🔐 Vault**:
 
 ```bash
-pip install "git+https://github.com/hschenke/bot-dashboard.git@main"
+pip install "git+https://github.com/holli-tools/bot-dashboard.git@main"
 ```
 
 ```python

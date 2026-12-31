@@ -15,17 +15,17 @@ from streamlit.testing.v1 import AppTest
 
 
 def test_discovery_excludes_research_bot_builtin() -> None:
-    settings = AppSettings(streamlit_cloud_user="hschenke", dashboard_repo="hschenke/bot-dashboard")
+    settings = AppSettings(streamlit_cloud_user="holli-tools", dashboard_repo="holli-tools/bot-dashboard")
     assert _is_excluded_app(
         app_id="research_bot",
-        github_repo="hschenke/research-bot",
+        github_repo="holli-tools/research-bot",
         app_url="https://research-bot.streamlit.app",
         settings=settings,
     )
 
 
 def test_coordinator_includes_both_alert_and_research_integrated_dbs() -> None:
-    settings = AppSettings(dashboard_repo="hschenke/bot-dashboard")
+    settings = AppSettings(dashboard_repo="holli-tools/bot-dashboard")
     coord = FleetCheckCoordinator(settings)
 
     def _fake_override(app_id: str) -> dict[str, str]:

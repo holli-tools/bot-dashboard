@@ -39,7 +39,7 @@ from src.config.settings import (
 logger = logging.getLogger(__name__)
 DEFAULT_ALERT_SETTINGS_YAML: Path = PROJECT_ROOT / "config" / "alert_settings.yaml"
 DEFAULT_ALERT_EMAIL_FROM: str = "Alert Bot <onboarding@resend.dev>"
-DEFAULT_ALERT_GITHUB_REPO: str = "hschenke/bot-dashboard"
+DEFAULT_ALERT_GITHUB_REPO: str = "holli-tools/bot-dashboard"
 DEFAULT_ALERT_WORKFLOW_FILE: str = "check_alerts.yaml"
 
 MIN_DECISION_PREFILTER_CONFIDENCE: float = 0.50

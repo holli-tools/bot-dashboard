@@ -31,7 +31,7 @@ BROWSER_HEADERS: dict[str, str] = {
     "Accept-Language": "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7",
 }
 API_HEADERS: dict[str, str] = {
-    "User-Agent": "AIWebsearchBrain/1.0 (+https://github.com/hschenke/bot-dashboard)",
+    "User-Agent": "AIWebsearchBrain/1.0 (+https://github.com/holli-tools/bot-dashboard)",
     "Accept": "application/json,application/xml,text/plain;q=0.9,*/*;q=0.8",
 }
 
